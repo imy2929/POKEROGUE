@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>もふもふ大戦</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&family=Mochiy+Pop+One&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.palcade.ai/sdk/v2.5/palcade.js"></script>
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body class="mode-loading">
+  <div id="app">
+    <div id="game">
+      <div id="top">
+        <div id="board-wrap">
+          <canvas id="board"></canvas>
+          <div id="hint" class="hidden"></div>
+        </div>
+        <div id="view-wrap">
+          <canvas id="view"></canvas>
+          <div id="overlay"></div>
+          <div id="hud-top">
+            <div class="castle p"><span class="ci"></span><div class="cbar"><i></i></div><b class="cpct">100%</b></div>
+            <div id="timer"><span>90</span></div>
+            <div class="castle e"><b class="cpct">100%</b><div class="cbar"><i></i></div><span class="ci"></span></div>
+          </div>
+          <div id="stage-tag"></div>
+          <div id="banner"></div>
+          <div id="cutin"><div class="band"><img alt="" /><div class="txt"><small></small><b></b></div></div></div>
+          <button id="hud-pause" class="icon-btn" aria-label="pause"></button>
+          <button id="hud-mute" class="icon-btn" aria-label="mute"></button>
+        </div>
+      </div>
+      <div id="bar">
+        <div id="cards"></div>
+        <div id="morale"><div class="mlabel"></div><div class="mnum">0</div><div class="mgauge"></div></div>
+        <button id="tactic-btn"><span class="ic"></span><b class="nm"></b><small class="cost"></small><kbd>Space</kbd></button>
+        <button id="dodge-btn"><span class="ic"></span><b class="nm"></b><kbd>D</kbd></button>
+      </div>
+    </div>
+
+    <section id="s-loading" class="screen"><div class="load-box"><div class="spinner"></div><p data-t="loading"></p></div></section>
+
+    <section id="s-title" class="screen">
+      <div class="title-logo">
+        <h1 data-t="title"></h1>
+        <div class="ribbon" data-t="subtitle"></div>
+      </div>
+      <div class="title-menu">
+        <button id="btn-continue" class="btn gold hidden"></button>
+        <button id="btn-start" class="btn gold big" data-t="start"></button>
+        <p id="title-best" class="best"></p>
+      </div>
+      <p class="controls" data-t="controls"></p>
+      <div class="corner-opts">
+        <label class="opt"><span data-t="language"></span>
+          <select id="lang-select"><option value="ja">日本語</option><option value="en">English</option></select>
+        </label>
+        <button id="btn-sound" class="btn small"></button>
+      </div>
+    </section>
+
+    <section id="s-map" class="screen">
+      <div class="panel map-panel">
+        <h2 data-t="route"></h2>
+        <div id="route"></div>
+        <div class="map-body">
+          <div class="team-col"><h3 id="team-h"></h3><div id="team-list"></div></div>
+          <div class="side-col">
+            <div class="info-box" id="tactic-info"></div>
+            <div class="info-box" id="morale-info"></div>
+            <div class="info-box" id="enemy-info"></div>
+            <button id="btn-battle" class="btn gold big" data-t="toBattle"></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="s-reward" class="screen">
+      <div class="reward-head"><h2 id="reward-title"></h2><p id="reward-sub"></p></div>
+      <div id="reward-cards"></div>
+    </section>
+
+    <section id="s-result" class="screen">
+      <div class="panel result-panel">
+        <h2 id="result-title"></h2>
+        <div id="result-team"></div>
+        <div id="result-stats"></div>
+        <div class="row">
+          <button id="btn-retry" class="btn gold" data-t="retry"></button>
+          <button id="btn-title" class="btn" data-t="toTitle"></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="s-pause" class="screen">
+      <div class="panel pause-panel">
+        <h2 data-t="paused"></h2>
+        <button id="btn-resume" class="btn gold" data-t="resume"></button>
+        <label class="opt"><span data-t="language"></span>
+          <select id="lang-select2"><option value="ja">日本語</option><option value="en">English</option></select>
+        </label>
+        <button id="btn-sound2" class="btn small"></button>
+        <button id="btn-quit" class="btn" data-t="quit"></button>
+        <p class="note" data-t="quitNote"></p>
+      </div>
+    </section>
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
