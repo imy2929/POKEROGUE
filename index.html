@@ -28,13 +28,43 @@
           <canvas id="view"></canvas>
           <div id="overlay"></div>
           <div id="hud-top">
-            <div class="castle p"><span class="ci"></span><div class="cbar"><i></i></div><b class="cpct">100%</b></div>
-            <div id="timer"><span>90</span></div>
-            <div class="castle e"><b class="cpct">100%</b><div class="cbar"><i></i></div><span class="ci"></span></div>
+            <div class="score-pill p"><span class="ci"></span><span class="slbl" data-t="koP"></span><b class="knum">0</b></div>
+            <div id="timer"><span>60</span></div>
+            <div class="score-pill e"><b class="knum">0</b><span class="slbl" data-t="koE"></span><span class="ci"></span></div>
           </div>
           <div id="stage-tag"></div>
+          <div id="mode-badges"></div>
+          <div id="active-effects"></div>
+          <div id="tut-goal" class="hidden"><span id="tut-goal-txt"></span><button id="tut-skip-mini"></button></div>
+          <div id="coach-wrap" class="hidden">
+            <div id="coach-box">
+              <div class="coach-pic"><img id="coach-img" alt="" /></div>
+              <div class="coach-body">
+                <div class="coach-head"><b id="coach-name"></b><span id="coach-step"></span><button id="coach-skip"></button></div>
+                <p id="coach-text"></p>
+                <div class="coach-next" id="coach-next"></div>
+              </div>
+            </div>
+          </div>
+          <div id="impact-fx"></div>
+          <div id="charge-pop"></div>
           <div id="banner"></div>
-          <div id="cutin"><div class="band"><img alt="" /><div class="txt"><small></small><b></b></div></div></div>
+          <div id="cutin"><div class="band"><img alt="" /><div class="txt"><small></small><b></b><div class="eff"></div></div></div></div>
+          <div id="tactic-movie" class="hidden">
+            <div class="tm-speed"></div>
+            <div class="tm-bar top"><span class="tm-tier-pill"></span><span class="tm-caster-name"></span></div>
+            <div class="tm-hero">
+              <div class="tm-slash-bg"></div>
+              <div class="tm-pic-wrap"><img id="tm-img" alt="" /></div>
+              <div class="tm-txt">
+                <div class="tm-sub" id="tm-sub"></div>
+                <div class="tm-title" id="tm-title"></div>
+                <div class="tm-eff" id="tm-eff"></div>
+              </div>
+            </div>
+            <div class="tm-bar bot"><span class="tm-bot-eff" id="tm-bot-eff"></span><span class="tm-skip-hint">クリック / Space でスキップ</span></div>
+            <div class="tm-flash" id="tm-flash"></div>
+          </div>
           <button id="hud-pause" class="icon-btn" aria-label="pause"></button>
           <button id="hud-mute" class="icon-btn" aria-label="mute"></button>
         </div>
@@ -42,8 +72,14 @@
       <div id="bar">
         <div id="cards"></div>
         <div id="morale"><div class="mlabel"></div><div class="mnum">0</div><div class="mgauge"></div></div>
-        <button id="tactic-btn"><span class="ic"></span><b class="nm"></b><small class="cost"></small><kbd>Space</kbd></button>
-        <button id="dodge-btn"><span class="ic"></span><b class="nm"></b><kbd>D</kbd></button>
+        <div id="tactic-deck-area">
+          <div id="hand"></div>
+          <div id="deck-controls">
+            <button id="mulligan-btn"><span class="mnm"></span><small class="mleft"></small><kbd>R</kbd></button>
+            <div id="pile-info"><span id="pile-draw"></span><span id="pile-discard"></span></div>
+          </div>
+        </div>
+        <button id="dodge-btn"><span class="ic"></span><b class="nm"></b><kbd>D / Space</kbd></button>
       </div>
     </div>
 
@@ -61,6 +97,18 @@
       </div>
       <p class="controls" data-t="controls"></p>
       <div class="corner-opts">
+        <label class="opt"><span data-t="castMode"></span>
+          <select id="cast-select">
+            <option value="normal" data-t="castNormal"></option>
+            <option value="quick" data-t="castQuick"></option>
+          </select>
+        </label>
+        <label class="opt"><span data-t="ctrlMode"></span>
+          <select id="ctrl-select">
+            <option value="fullManual" data-t="ctrlFull"></option>
+            <option value="autoAssist" data-t="ctrlAssist"></option>
+          </select>
+        </label>
         <label class="opt"><span data-t="language"></span>
           <select id="lang-select"><option value="ja">日本語</option><option value="en">English</option></select>
         </label>
@@ -73,9 +121,16 @@
         <h2 data-t="route"></h2>
         <div id="route"></div>
         <div class="map-body">
-          <div class="team-col"><h3 id="team-h"></h3><div id="team-list"></div></div>
+          <div class="team-col">
+            <div class="team-head-row">
+              <h3 id="team-h"></h3>
+              <div id="tp-badge"></div>
+            </div>
+            <div id="train-toast" class="hidden"></div>
+            <div id="team-list"></div>
+          </div>
           <div class="side-col">
-            <div class="info-box" id="tactic-info"></div>
+            <div class="info-box" id="deck-info"></div>
             <div class="info-box" id="morale-info"></div>
             <div class="info-box" id="enemy-info"></div>
             <button id="btn-battle" class="btn gold big" data-t="toBattle"></button>
@@ -87,6 +142,7 @@
     <section id="s-reward" class="screen">
       <div class="reward-head"><h2 id="reward-title"></h2><p id="reward-sub"></p></div>
       <div id="reward-cards"></div>
+      <button id="btn-reward-next" class="btn gold big" data-t="toCamp"></button>
     </section>
 
     <section id="s-result" class="screen">
@@ -105,12 +161,59 @@
       <div class="panel pause-panel">
         <h2 data-t="paused"></h2>
         <button id="btn-resume" class="btn gold" data-t="resume"></button>
+        <label class="opt"><span data-t="castMode"></span>
+          <select id="cast-select2">
+            <option value="normal" data-t="castNormal"></option>
+            <option value="quick" data-t="castQuick"></option>
+          </select>
+        </label>
+        <label class="opt"><span data-t="ctrlMode"></span>
+          <select id="ctrl-select2">
+            <option value="fullManual" data-t="ctrlFull"></option>
+            <option value="autoAssist" data-t="ctrlAssist"></option>
+          </select>
+        </label>
         <label class="opt"><span data-t="language"></span>
           <select id="lang-select2"><option value="ja">日本語</option><option value="en">English</option></select>
         </label>
         <button id="btn-sound2" class="btn small"></button>
         <button id="btn-quit" class="btn" data-t="quit"></button>
         <p class="note" data-t="quitNote"></p>
+      </div>
+    </section>
+
+    <section id="ctrl-modal" class="hidden">
+      <div class="panel ctrl-panel">
+        <h2 data-t="s4Title"></h2>
+        <p class="ctrl-sub" data-t="s4Sub"></p>
+        <div class="ctrl-grid">
+          <button id="ctrl-pick-full" class="ctrl-opt full">
+            <span class="ctrl-badge" data-t="s4FullTag"></span>
+            <h3 data-t="s4FullTitle"></h3>
+            <p data-t="s4FullDesc"></p>
+          </button>
+          <button id="ctrl-pick-assist" class="ctrl-opt assist">
+            <span class="ctrl-badge" data-t="s4AssistTag"></span>
+            <h3 data-t="s4AssistTitle"></h3>
+            <p data-t="s4AssistDesc"></p>
+          </button>
+        </div>
+        <p class="ctrl-note" data-t="s4Note"></p>
+      </div>
+    </section>
+
+    <section id="evo-modal" class="hidden">
+      <div class="panel evo-panel showcase-panel">
+        <div class="evo-top-bar">
+          <div><h2 id="evo-title"></h2><p id="evo-sub"></p></div>
+          <div id="evo-tp-pill"></div>
+          <button id="evo-cancel" class="btn small"></button>
+        </div>
+        <div id="evo-stage">
+          <canvas id="evo-canvas"></canvas>
+          <div id="evo-vs">VS</div>
+          <div id="evo-overlay"></div>
+        </div>
       </div>
     </section>
   </div>

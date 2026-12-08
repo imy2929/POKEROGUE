@@ -11,24 +11,40 @@ const UP = new THREE.Vector3(0, 1, 0)
 let grainTex = null
 function grain() {
   if (grainTex) return grainTex
+  const S = 256
   const c = document.createElement('canvas')
-  c.width = c.height = 128
+  c.width = c.height = S
   const g = c.getContext('2d')
-  const img = g.createImageData(128, 128)
-  for (let i = 0; i < img.data.length; i += 4) {
-    const v = 200 + Math.random() * 55
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = v
-    img.data[i + 3] = 255
+  g.fillStyle = '#c8c8c8'
+  g.fillRect(0, 0, S, S)
+  // Soft brushed micro-fur / plush weave strokes so monsters have tactile surface depth instead of flat plastic!
+  for (let i = 0; i < 6500; i++) {
+    const x = Math.random() * S, y = Math.random() * S
+    const v = 155 + Math.floor(Math.random() * 95)
+    g.strokeStyle = `rgba(${v},${v},${v},0.38)`
+    g.lineWidth = 0.8 + Math.random() * 1.3
+    g.beginPath()
+    g.moveTo(x, y)
+    g.lineTo(x + (Math.random() - 0.5) * 3.5, y + 3 + Math.random() * 5)
+    g.stroke()
   }
-  g.putImageData(img, 0, 0)
   grainTex = new THREE.CanvasTexture(c)
   grainTex.wrapS = grainTex.wrapT = THREE.RepeatWrapping
-  grainTex.repeat.set(3, 3)
+  grainTex.repeat.set(4, 4)
   return grainTex
 }
 
 function clay(hex, extra = {}) {
-  return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.82, metalness: 0, roughnessMap: grain(), ...extra })
+  const tex = grain()
+  return new THREE.MeshStandardMaterial({
+    color: hex,
+    roughness: 0.72,
+    metalness: 0.03,
+    roughnessMap: tex,
+    bumpMap: tex,
+    bumpScale: 0.026,
+    ...extra,
+  })
 }
 
 class Builder {
@@ -445,10 +461,85 @@ const BUILD = {
   },
 }
 
-/** Builds a monster. Returns { root, parts, info }. root faces +Z, feet on y = 0, height ≈ info.height */
-export function buildMonster(sp) {
+// Adds unmistakable Digimon / FF Tactics evolution gear (horns, crown, wings, halo, cape, pauldrons, spirit orbs)
+function applyEvolutionGear(b, info, vis) {
+  if (!vis) return
+  const headParent = b.g.head ? 'head' : 'body'
+  const topY = b.g.head ? 0.32 : info.height * 0.92
+  const bodyY = info.height * 0.54
+  const acc = b.mat('evoAcc', vis.accent, { emissive: vis.accent, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.2 })
+  const acc2 = b.mat('evoAcc2', vis.accent2, { emissive: vis.accent2, emissiveIntensity: 0.65, roughness: 0.25, metalness: 0.25 })
+  const capeMat = b.mat('evoCape', vis.cape || vis.accent, { roughness: 0.65 })
+  const gold = b.mat('evoGold', 0xffd25a, { emissive: 0xffa820, emissiveIntensity: 0.25, roughness: 0.3, metalness: 0.35 })
+
+  // Heroic flowing cape on back of body
+  b.ell('body', capeMat, [0, bodyY - 0.05, -0.46], [0.36, 0.42, 0.1], [0.32, 0, 0])
+  b.torus('body', gold, [0, bodyY + 0.24, 0.02], 0.36, 0.045, [Math.PI / 2, 0, 0])
+
+  const st = vis.style
+  if (st === 'tempest' || st === 'dragoon') {
+    // Swept dragon/lightning horns + shoulder pauldrons
+    for (const s of [-1, 1]) {
+      b.cone(headParent, acc, [s * 0.2, topY, 0.02], 0.08, 0.42, [s * 0.6, 1, -0.35])
+      b.cone(headParent, acc2, [s * 0.14, topY + 0.08, 0.12], 0.05, 0.26, [s * 0.3, 1, 0.3])
+      b.ell('body', gold, [s * 0.46, bodyY + 0.14, 0.04], [0.16, 0.12, 0.18], [0, 0, s * -0.4])
+    }
+    b.ball(headParent, acc2, [0, topY + 0.06, 0.22], 0.07)
+  } else if (st === 'knight') {
+    // Winged knight helm crest + golden visor gem + pauldrons
+    b.cone(headParent, acc, [0, topY + 0.04, 0.05], 0.09, 0.46, [0, 1, -0.25])
+    for (const s of [-1, 1]) {
+      b.ell(headParent, acc2, [s * 0.3, topY + 0.1, -0.02], [0.22, 0.09, 0.07], [0, s * -0.3, s * 0.65])
+      b.ell('body', acc, [s * 0.46, bodyY + 0.12, 0.04], [0.17, 0.13, 0.18], [0, 0, s * -0.35])
+    }
+  } else if (st === 'paladin') {
+    // Royal crown + glowing shield shoulder plates
+    b.torus(headParent, gold, [0, topY + 0.02, 0], 0.24, 0.045, [Math.PI / 2, 0, 0])
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2
+      b.cone(headParent, acc2, [Math.cos(a) * 0.23, topY + 0.06, Math.sin(a) * 0.23], 0.045, 0.18, [0, 1, 0])
+    }
+    for (const s of [-1, 1]) {
+      b.ell('body', acc, [s * 0.48, bodyY + 0.14, 0.06], [0.15, 0.18, 0.2], [0, 0, s * -0.25])
+    }
+  } else if (st === 'phoenix' || st === 'seraph') {
+    // Glowing angel/phoenix wings + floating halo above head
+    b.torus(headParent, acc2, [0, topY + 0.34, -0.02], 0.26, 0.038, [Math.PI / 2, 0, 0])
+    for (const s of [-1, 1]) {
+      b.ell('body', acc, [s * 0.52, bodyY + 0.18, -0.28], [0.42, 0.18, 0.08], [0.25, s * -0.45, s * 0.48])
+      b.ell('body', acc2, [s * 0.44, bodyY + 0.02, -0.32], [0.32, 0.13, 0.07], [0.25, s * -0.35, s * 0.2])
+    }
+  } else if (st === 'mystic') {
+    // Crown + floating mystic spirit orbs orbiting behind the back!
+    b.cone(headParent, acc, [0, topY + 0.02, 0.05], 0.12, 0.3, [0, 1, -0.15])
+    for (let i = -2; i <= 2; i++) {
+      const a = i * 0.55
+      b.ball('body', i % 2 === 0 ? acc2 : acc, [Math.sin(a) * 0.72, bodyY + 0.38 + Math.cos(a) * 0.24, -0.34], 0.11)
+    }
+  }
+
+  // ★4 / ★5 Ascended Halo & Twin Back Crest Wings so higher star tiers look unmistakably epic!
+  if (vis.star5 || vis.ultimate) {
+    const rad = vis.ultimate ? 0.56 : 0.44
+    b.torus('body', gold, [0, bodyY + 0.48, -0.34], rad, 0.042, [0.1, 0, 0])
+    if (vis.ultimate) {
+      // ★5 Ultimate: radiant golden floating stars + celestial crown ring
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2
+        b.ball('body', acc2, [Math.cos(a) * (rad + 0.14), bodyY + 0.48 + Math.sin(a) * (rad + 0.14), -0.34], 0.07)
+      }
+    }
+  }
+}
+
+/** Builds a monster. Returns { root, parts, info, mats }. root faces +Z, feet on y = 0, height ≈ info.height */
+export function buildMonster(sp, evoVis = null) {
   const b = new Builder()
   const info = BUILD[sp](b)
+  if (evoVis) {
+    applyEvolutionGear(b, info, evoVis)
+    info.height *= 1.08
+  }
   const root = b.finalize()
   const parts = {}
   for (const [k, v] of Object.entries(b.g)) parts[k] = v

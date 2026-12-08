@@ -65,6 +65,17 @@ export class Audio {
   }
   stopMusic() { this.track = null }
 
+  shutdown() {
+    this.track = null
+    if (this.timer) { clearInterval(this.timer); this.timer = null }
+    if (this.ctx && this.ctx.state !== 'closed') {
+      try {
+        if (this.master) this.master.gain.value = 0
+        this.ctx.close().catch(() => {})
+      } catch {}
+    }
+  }
+
   schedule() {
     const tr = this.track
     if (!tr || !this.ctx) return
@@ -221,10 +232,90 @@ export class Audio {
         break
       }
       case 'chargeHit':
-        this.tone('sine', 120, 40, 0.3, 0.6)
-        this.noiseHit(t, 0.25, 'lowpass', 2500, 0.4)
-        this.tone('square', 600, 200, 0.08, 0.08)
+        // Layered punch: sub-bass slam + crack transient + wind burst + bright chime
+        this.tone('sine', 150, 34, 0.34, 0.68)
+        this.noiseHit(t, 0.24, 'lowpass', 2800, 0.48)
+        this.tone('square', 720 * p, 210, 0.085, 0.14)
+        this.tone('triangle', 980 * p, 1480 * p, 0.14, 0.12, t + 0.02)
         break
+      case 'cardPlay':
+        this.tone('triangle', 520, 880, 0.14, 0.2)
+        this.tone('sine', 880, 1320, 0.2, 0.14, t + 0.05)
+        this.noiseHit(t, 0.12, 'bandpass', 2400, 0.14)
+        break
+      case 'cardSuper': {
+        for (const [f, d] of [[261.6, 0], [329.6, 0.08], [392, 0.16], [523.25, 0.24], [659.25, 0.32]]) {
+          this.tone('sawtooth', f, f * 1.01, 0.45, 0.1, t + d)
+          this.tone('triangle', f * 2, f * 2, 0.38, 0.09, t + d)
+        }
+        this.tone('sine', 120, 48, 0.6, 0.45, t + 0.24)
+        break
+      }
+      case 'tacticMovieStart': {
+        // Iconic Sangokushi Taisen time-freeze Taiko + Gong + rising shimmer!
+        this.tone('sine', 140, 38, 0.42, 0.72) // heavy Taiko slam
+        this.noiseHit(t, 0.18, 'lowpass', 1100, 0.42)
+        // Metallic gong overtones
+        for (const [f, v] of [[293.66, 0.14], [440, 0.11], [622.25, 0.09], [880, 0.08], [1318.5, 0.06]]) {
+          this.tone('triangle', f, f * 0.992, 0.85, v, t + 0.02)
+        }
+        // Rising tension whoosh into climax
+        const n = this.noiseHit(t + 0.08, 0.58, 'bandpass', 500, 0.28, undefined, 2.2)
+        n.fl.frequency.exponentialRampToValueAtTime(4800, t + 0.64)
+        this.tone('sawtooth', 196, 392, 0.56, 0.09, t + 0.08)
+        break
+      }
+      case 'tacticMovieClimax': {
+        // Massive arcade climax release BOOM + bright fanfare chord!
+        this.tone('sine', 165, 32, 0.65, 0.82)
+        this.tone('triangle', 98, 42, 0.55, 0.55, t + 0.02)
+        this.noiseHit(t, 0.48, 'lowpass', 2400, 0.58)
+        for (const [f, d] of [[392, 0], [493.88, 0.04], [587.33, 0.08], [783.99, 0.12]]) {
+          this.tone('sawtooth', f, f * 1.008, 0.52, 0.11, t + d)
+          this.tone('triangle', f * 2, f * 2, 0.42, 0.08, t + d)
+        }
+        break
+      }
+      case 'fire':
+        this.noiseHit(t, 0.75, 'lowpass', 950, 0.5)
+        this.tone('sawtooth', 160, 55, 0.55, 0.22)
+        break
+      case 'lightning':
+        this.noiseHit(t, 0.45, 'highpass', 1800, 0.48)
+        this.tone('sawtooth', 1200, 140, 0.28, 0.28)
+        this.tone('sine', 130, 36, 0.45, 0.55, t + 0.04)
+        break
+      case 'water': {
+        const n = this.noiseHit(t, 0.7, 'bandpass', 700, 0.42, undefined, 1.5)
+        n.fl.frequency.exponentialRampToValueAtTime(2400, t + 0.35)
+        this.tone('sine', 240, 110, 0.45, 0.25)
+        break
+      }
+      case 'chain':
+        for (let i = 0; i < 4; i++) this.tone('square', 920 - i * 140, 540 - i * 80, 0.12, 0.1, t + i * 0.06)
+        this.noiseHit(t, 0.25, 'highpass', 3000, 0.18)
+        break
+      case 'mulligan':
+        for (let i = 0; i < 3; i++) {
+          this.noiseHit(t + i * 0.07, 0.07, 'highpass', 2400, 0.14)
+          this.tone('triangle', 480 + i * 140, 620 + i * 160, 0.08, 0.1, t + i * 0.07)
+        }
+        break
+      case 'train':
+        ;[0, 4, 7, 12].forEach((s, i) => this.tone('triangle', 523.25 * Math.pow(2, s / 12), 523.25 * Math.pow(2, s / 12), 0.22, 0.14, t + i * 0.055))
+        break
+      case 'evolve': {
+        // Digimon / FFT celebratory evolution fanfare
+        const notes = [[0, 0], [4, 0.07], [7, 0.14], [12, 0.21], [16, 0.30], [19, 0.40]]
+        for (const [s, d] of notes) {
+          const f = 392 * Math.pow(2, s / 12)
+          this.tone('triangle', f, f * 1.005, d === 0.40 ? 0.65 : 0.22, 0.16, t + d)
+          this.tone('sine', f * 2, f * 2, d === 0.40 ? 0.55 : 0.15, 0.08, t + d)
+        }
+        const n = this.noiseHit(t + 0.18, 0.45, 'bandpass', 1400, 0.14, undefined, 2)
+        n.fl.frequency.exponentialRampToValueAtTime(5200, t + 0.6)
+        break
+      }
       case 'intercept':
         for (const [f, v] of [[1200, 0.12], [1720, 0.08], [2630, 0.06], [3400, 0.04]]) this.tone('sine', f, f * 0.98, 0.5, v)
         this.noiseHit(t, 0.12, 'highpass', 3000, 0.25)
