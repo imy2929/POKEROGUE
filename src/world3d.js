@@ -11,6 +11,9 @@ import { SKILLS, CARDS, SPECIES, getEvo } from './data.js'
 import { canPike } from './sim.js'
 import { ManekiVfx } from './vfx.js'
 import { TacticMovieDirector } from './movies.js'
+import { GrassField, Forest, buildBushes, pineSilhouetteGeometry } from './nature.js'
+import { ExplosionFX } from './explosion.js'
+import { buildCastle, animateCastle } from './castle.js'
 
 export const VIS_HEIGHT = { mole: 3.2, chick: 2.8, hedgehog: 3.2, fox: 3.6, bluebird: 3.2, sprout: 3.2, bunny: 3.7, boar: 3.4, shroom: 3.1, mammoth: 6.6, golem: 7.2, bear: 11 }
 const PLAYER_COL = new THREE.Color(0x3b82f6)
@@ -20,7 +23,7 @@ const ENEMY_COL = new THREE.Color(0xe0504a)
 const BIOME = {
   meadow: {
     sky: [0x3d5f8f, 0xe8c396], skyMid: 0x8ea9c4, fog: 0xd9b88f,
-    grassRoot: '#2c3b19', grass: '#5f7630', grass2: '#4b6124', grass3: '#c8ac52',
+    grassRoot: '#24361a', grass: '#5a8a34', grass2: '#41702b', grass3: '#c9d36c',
     soil: '#3c3020', path: '#6e573a', pathWet: '#473723',
     foliage: [0x3b5c2b, 0x4e7034, 0x2f4a24, 0x637d3a], pine: [0x1f3325, 0x28402e, 0x19291e],
     flowers: [0xfff4d2, 0xe8c468, 0xd99b78],
@@ -28,7 +31,7 @@ const BIOME = {
   },
   forest: {
     sky: [0x2f536e, 0xc7d6be], skyMid: 0x6d9399, fog: 0xaec2aa,
-    grassRoot: '#1e3019', grass: '#486b32', grass2: '#375426', grass3: '#99ad52',
+    grassRoot: '#1b3019', grass: '#467a36', grass2: '#33602a', grass3: '#a9c35e',
     soil: '#32291d', path: '#5e4b34', pathWet: '#3b2e20',
     foliage: [0x264f2b, 0x346336, 0x1f4024, 0x45753c], pine: [0x163322, 0x1e422c, 0x142b1d],
     flowers: [0xfff6d0, 0x9fd4f0, 0xe88a68],
@@ -43,12 +46,14 @@ const BIOME = {
     sun: 0xffc98c, sunI: 3.0, hemi: [0xffe0bd, 0x452f1a], pineRatio: 0.45, mountain: 0x7d6568,
   },
   grove: {
-    sky: [0x222042, 0xd97d52], skyMid: 0x66496e, fog: 0x9e7173,
-    grassRoot: '#192620', grass: '#3b6144', grass2: '#2b4a34', grass3: '#87ab68',
-    soil: '#292224', path: '#544640', pathWet: '#332927',
-    foliage: [0x224a38, 0x31634a, 0x59437a, 0x284f40], pine: [0x172e24, 0x1f3b30],
-    flowers: [0xffb8e6, 0x8ce0ff, 0xffe898],
-    sun: 0xff9e64, sunI: 2.6, hemi: [0xa896d9, 0x262230], pineRatio: 0.65, mountain: 0x4a3d5c, fireflies: true,
+    // Moonlit boss night: blue moonlight meadow, black pine walls, stars & fireflies (fire VFX pop hard here)
+    sky: [0x0a1430, 0x3d5c86], skyMid: 0x1a2a52, fog: 0x233757,
+    grassRoot: '#161f2c', grass: '#56708e', grass2: '#3e5570', grass3: '#b2c6da',
+    soil: '#1a1f2c', path: '#363c4c', pathWet: '#232733',
+    foliage: [0x26404f, 0x2f4d5e, 0x203848, 0x355669], pine: [0x14222c, 0x182a34, 0x111d26],
+    flowers: [0xc4ecff, 0xffd8f4, 0xfff3b4],
+    sun: 0xa9c2ff, sunI: 1.9, hemi: [0x7189c8, 0x0d111c], pineRatio: 0.86, mountain: 0x1b2742, fireflies: true,
+    night: true, exposure: 1.18, hemiI: 0.75, bark: 0x2a2631,
   },
 }
 
@@ -849,11 +854,15 @@ export class World {
         bottom: { value: new THREE.Color(0xe8c396) },
         sunCol: { value: new THREE.Color(0xffe6b8) },
         sunDir: { value: new THREE.Vector3(66, 48, -56).normalize() },
+        uNight: { value: 0 },
+        uTime: { value: 0 },
       },
       vertexShader: 'varying vec3 vP; void main(){ vP=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.0); }',
       fragmentShader: `
         uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; uniform vec3 sunCol; uniform vec3 sunDir;
+        uniform float uNight; uniform float uTime;
         varying vec3 vP;
+        float sh(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         void main(){
           vec3 dir = normalize(vP - cameraPosition);
           float h = dir.y;
@@ -863,6 +872,14 @@ export class World {
           col += sunCol * (pow(mu, 7.0) * 0.28 + pow(mu, 64.0) * 0.55 + pow(mu, 420.0) * 1.35);
           float haze = exp(-max(0.0, h) * 9.5);
           col = mix(col, bottom * 1.06, haze * 0.45);
+          if (uNight > 0.5) {
+            // star field + moon disc
+            vec3 c = floor(dir * 360.0);
+            float s = sh(c);
+            float tw = 0.6 + 0.4 * sin(uTime * (1.5 + s * 4.0) + s * 60.0);
+            col += vec3(0.85, 0.9, 1.0) * step(0.9965, s) * smoothstep(0.02, 0.25, h) * tw * 1.6;
+            col += sunCol * smoothstep(0.99935, 0.99965, mu) * 2.4;
+          }
           gl_FragColor = vec4(col, 1.0);
         }`,
       side: THREE.BackSide,
@@ -884,6 +901,20 @@ export class World {
     this.streaks = new SparkStreaks(scene, 950)
     this.grassMat = null
     this.vfx = new ManekiVfx(this.fxLayer, this.glow, this.puff)
+    // Volumetric fireball/smoke + debris + scorch explosion layer (driven by vfx impacts & heavy hits)
+    this.explosions = new ExplosionFX(scene, {
+      sparks: this.streaks,
+      glow: this.glow,
+      puff: this.puff,
+      grass: () => this.grass,
+      light: (x, y, z, hex, pow) => {
+        this.vfx.lightPos.set(x, y, z)
+        this.vfx.lightColor.setHex(hex)
+        this.vfx.lightPower = Math.max(this.vfx.lightPower, pow)
+      },
+      shake: (v) => { this.shake = Math.max(this.shake, v) },
+    })
+    this.vfx.onBoom = (x, z, o) => this.boom(x, z, o)
     this.movieDirector = new TacticMovieDirector(this)
     this.movieCam = null
     this.tacticMovie = null
@@ -1029,6 +1060,9 @@ export class World {
     this.biome = name
     const b = BIOME[name]
     // dispose old
+    if (this.grass) { this.grass.dispose(); this.grass = null }
+    if (this.forest) { this.forest.dispose(); this.forest = null }
+    if (this.bushes) { this.bushes.dispose(); this.bushes = null }
     this.grassMat = null
     this.envLayer.traverse((o) => {
       if (o.isMesh || o.isInstancedMesh) {
@@ -1043,6 +1077,10 @@ export class World {
         }
       }
     })
+    for (const f of this.forts || []) {
+      for (const tx of f.userData.textures || []) tx.dispose()
+      f.traverse((o) => { if (o.isSprite) o.material.dispose() })
+    }
     this.envLayer.clear()
     this.forts = []
     this.skyMat.uniforms.top.value.setHex(b.sky[0])
@@ -1060,8 +1098,22 @@ export class World {
     this._baseSkyBot = new THREE.Color(b.sky[1])
     this._baseFog = new THREE.Color(b.fog)
     this._baseSunI = b.sunI
-    this._baseHemiI = 0.92
+    this._baseHemiI = b.hemiI ?? 0.92
+    this._baseExposure = b.exposure ?? 1.08
+    this.hemi.intensity = this._baseHemiI
+    this.renderer.toneMappingExposure = this._baseExposure
+    this.skyMat.uniforms.uNight.value = b.night ? 1 : 0
     this.fireflies = !!b.fireflies
+    if (this.explosions) {
+      this.explosions.clear()
+      this.explosions.setEnvironment({
+        sunDir: this.sun.position,
+        sunCol: new THREE.Color(b.sun).multiplyScalar(b.night ? 0.8 : 1),
+        amb: new THREE.Color(b.hemi[0]).multiplyScalar(b.night ? 0.5 : 0.62),
+        fogCol: new THREE.Color(b.fog),
+        fogDensity: this.scene.fog.density,
+      })
+    }
     const rnd = mulberry(name.length * 99 + 3)
 
     // PBR bumped + damp-roughness terrain
@@ -1087,8 +1139,9 @@ export class World {
     outer.position.y = -0.06
     this.envLayer.add(outer)
 
-    // Dense 36,000-blade GPU wind-animated golden-meadow grass carpet!
-    this.buildGrassField(b, rnd)
+    // Dense tiled-LOD GPU grass carpet (~45 blades/m2 near camera, shadows, gusts, parts around units)
+    this.grass = new GrassField(this.envLayer, b, { sun: this.sun, clearance: roadClearance, seed: name.length * 13 + 5 })
+    this.grassMat = this.grass
 
     // Sculpted craggy field boulders nestled in the grass & perimeter
     this.buildSculptedRocks(b, rnd)
@@ -1098,6 +1151,7 @@ export class World {
     const tryTree = (x, z, s) => {
       if (Math.abs(x) < 53 && Math.abs(z) < 73) return
       if (Math.abs(x) < 64 && Math.abs(z) > 65 && Math.abs(z) < 83) return
+      if (Math.abs(x) < 24 && Math.abs(z) > 65 && Math.abs(z) < 98) return // keep the castle keeps clear
       trees.push({ x, z, s, pine: rnd() < b.pineRatio })
     }
     for (let i = 0; i < 640; i++) {
@@ -1113,8 +1167,8 @@ export class World {
     // Soft atmospheric high-altitude cloud wisps
     this.clouds = []
     const cMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(b.sky[1]).lerp(new THREE.Color(0xffffff), 0.55),
-      roughness: 1, transparent: true, opacity: 0.42, depthWrite: false,
+      color: new THREE.Color(b.sky[1]).lerp(new THREE.Color(0xffffff), b.night ? 0.15 : 0.55),
+      roughness: 1, transparent: true, opacity: b.night ? 0.28 : 0.42, depthWrite: false,
     })
     for (let i = 0; i < 10; i++) {
       const cg = new THREE.Group()
@@ -1134,177 +1188,6 @@ export class World {
 
     // Castles
     this.forts = [this.buildFort(0x3b82f6, 1), this.buildFort(0xe0504a, -1)]
-  }
-
-  buildGrassField(b, rnd) {
-    // 5-segment tapered, gently arched grass blade geometry (10 vertices, 8 triangles per blade)
-    const segs = 4
-    const geo = new THREE.PlaneGeometry(0.32, 1.0, 1, segs)
-    geo.translate(0, 0.5, 0)
-    const pos = geo.attributes.position
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i) // 0..1
-      const taper = Math.max(0.02, 1.0 - Math.pow(y, 1.35) * 0.96)
-      pos.setX(i, pos.getX(i) * taper)
-      pos.setZ(i, y * y * 0.24)
-    }
-    geo.computeVertexNormals()
-
-    const MAX_BLADES = 36000
-    const aBlade = new Float32Array(MAX_BLADES * 4)
-    const mat = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-        uRootCol: { value: new THREE.Color(b.grassRoot || '#2c3b19') },
-        uMidCol: { value: new THREE.Color(b.grass) },
-        uAltCol: { value: new THREE.Color(b.grass2) },
-        uTipCol: { value: new THREE.Color(b.grass3) },
-        uSunDir: { value: this.sun.position.clone().normalize() },
-        uSunCol: { value: new THREE.Color(b.sun) },
-        uFogCol: { value: new THREE.Color(b.fog) },
-        uFogDensity: { value: this.scene.fog.density || 0.0042 },
-        uFirePos: { value: new THREE.Vector3(0, -100, 0) },
-        uFireCol: { value: new THREE.Color(0xff7a22) },
-        uFirePow: { value: 0 },
-      },
-      vertexShader: `
-        attribute vec4 aBlade;
-        uniform float uTime;
-        varying float vH;
-        varying float vVar;
-        varying float vShade;
-        varying vec3 vWorldPos;
-        varying vec3 vWNormal;
-        void main() {
-          vH = clamp(position.y, 0.0, 1.0);
-          vVar = aBlade.y;
-          vShade = aBlade.w;
-          vec4 wp = instanceMatrix * vec4(position, 1.0);
-          // Travelling multi-layer wind gusts + per-blade flutter
-          float gust = sin(wp.x * 0.085 + uTime * 1.85 + aBlade.x) * cos(wp.z * 0.07 - uTime * 1.35);
-          float ripple = sin(wp.x * 0.24 - wp.z * 0.19 + uTime * 3.4 + aBlade.x * 2.1) * 0.38;
-          float bend = (gust * 0.72 + ripple + aBlade.z * 0.45) * (vH * vH);
-          wp.x += bend * 0.92;
-          wp.z += bend * 0.54;
-          wp.y -= abs(bend) * 0.18 * vH;
-          vWorldPos = wp.xyz;
-          vec3 wn = mat3(instanceMatrix) * normal;
-          vWNormal = normalize(mix(wn, vec3(0.0, 1.0, 0.0), 0.64));
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 uRootCol;
-        uniform vec3 uMidCol;
-        uniform vec3 uAltCol;
-        uniform vec3 uTipCol;
-        uniform vec3 uSunDir;
-        uniform vec3 uSunCol;
-        uniform vec3 uFogCol;
-        uniform float uFogDensity;
-        uniform float uTime;
-        uniform vec3 uFirePos;
-        uniform vec3 uFireCol;
-        uniform float uFirePow;
-        varying float vH;
-        varying float vVar;
-        varying float vShade;
-        varying vec3 vWorldPos;
-        varying vec3 vWNormal;
-        void main() {
-          // Organic patch variation + drifting cloud shadows
-          float patchMix = clamp(vVar + 0.25 * sin(vWorldPos.x * 0.07) * cos(vWorldPos.z * 0.065), 0.0, 1.0);
-          vec3 mid = mix(uAltCol, uMidCol, patchMix);
-          vec3 base = mix(uRootCol, mid, smoothstep(0.0, 0.46, vH));
-          base = mix(base, uTipCol, smoothstep(0.38, 1.0, vH) * (0.62 + 0.38 * patchMix));
-
-          float cloud = 0.84 + 0.22 * sin(vWorldPos.x * 0.035 + uTime * 0.22) * cos(vWorldPos.z * 0.032 - uTime * 0.17);
-          vec3 N = normalize(vWNormal);
-          vec3 L = normalize(uSunDir);
-          vec3 V = normalize(cameraPosition - vWorldPos);
-          float ndl = max(0.0, dot(N, L)) * 0.68 + 0.38;
-
-          // Golden sun subsurface translucency & blade-tip specular sheen (key look of Image 1!)
-          float backLit = pow(max(0.0, dot(V, -L)), 2.8) * vH;
-          vec3 H = normalize(L + V);
-          float spec = pow(max(0.0, dot(N, H)), 22.0) * vH * 0.28;
-
-          // Root ambient occlusion -> sunlit golden tip
-          float ao = mix(0.36, 1.08, smoothstep(0.0, 0.72, vH)) * vShade;
-          vec3 col = base * ndl * ao * cloud;
-          col += uSunCol * (backLit * 0.48 + spec);
-
-          // Real-time flickering orange fire/spell illumination on surrounding grass blades!
-          if (uFirePow > 0.01) {
-            vec3 toFire = uFirePos - vWorldPos;
-            float fd = length(toFire);
-            float atten = uFirePow / (1.0 + fd * fd * 0.045);
-            col += uFireCol * atten * (0.35 + 0.65 * vH);
-          }
-
-          // Exponential atmospheric horizon fog
-          float dist = length(cameraPosition - vWorldPos);
-          float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
-          col = mix(col, uFogCol, clamp(fogF, 0.0, 1.0));
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `,
-      side: THREE.DoubleSide,
-    })
-    this.grassMat = mat
-
-    const mesh = new THREE.InstancedMesh(geo, mat, MAX_BLADES)
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sv = new THREE.Vector3(), pv = new THREE.Vector3()
-    let count = 0
-    let attempts = 0
-    while (count < MAX_BLADES && attempts < MAX_BLADES * 3) {
-      attempts++
-      // Concentrate blade density in the playable & camera-visible meadow (-84..84, -92..92)
-      const rx = (rnd() - 0.5) + (rnd() - 0.5) * 0.35
-      const rz = (rnd() - 0.5) + (rnd() - 0.5) * 0.35
-      const x = THREE.MathUtils.clamp(rx * 150, -96, 96)
-      const z = THREE.MathUtils.clamp(rz * 168, -104, 104)
-      if (Math.abs(z) > 67 && Math.abs(x) < 63) continue // keep inside castle walls clean
-      const clear = roadClearance(x, z)
-      // Natural feathered mud-to-grass shoreline!
-      if (clear < 0.08) continue
-      if (rnd() > clear * 1.12) continue
-
-      const clump = 0.72 + 0.42 * Math.sin(x * 0.21 + z * 0.17) * Math.cos(x * 0.13 - z * 0.23)
-      const h = (1.05 + rnd() * 1.35) * clump * (0.42 + 0.68 * clear)
-      const w = (0.75 + rnd() * 0.55) * (0.75 + 0.3 * clear)
-      e.set((rnd() - 0.5) * 0.24, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.24)
-      q.setFromEuler(e)
-      m4.compose(pv.set(x, -0.04, z), q, sv.set(w, h, w))
-      mesh.setMatrixAt(count, m4)
-      aBlade[count * 4] = rnd() * Math.PI * 2
-      aBlade[count * 4 + 1] = rnd()
-      aBlade[count * 4 + 2] = (rnd() - 0.5) * 0.8
-      aBlade[count * 4 + 3] = 0.82 + rnd() * 0.32
-      count++
-    }
-    mesh.count = count
-    geo.setAttribute('aBlade', new THREE.InstancedBufferAttribute(aBlade, 4))
-    mesh.frustumCulled = false
-    this.envLayer.add(mesh)
-
-    // Delicate wildflower clusters tucked inside the tall grass (no giant golf balls!)
-    const flGeo = new THREE.DodecahedronGeometry(0.14, 0)
-    const flMat = new THREE.MeshStandardMaterial({ roughness: 0.65 })
-    const fl = new THREE.InstancedMesh(flGeo, flMat, 420)
-    const col = new THREE.Color()
-    let fi = 0
-    for (let i = 0; i < 700 && fi < 420; i++) {
-      const x = (rnd() - 0.5) * 140, z = (rnd() - 0.5) * 155
-      const clear = roadClearance(x, z)
-      if (clear < 0.55) continue
-      m4.compose(pv.set(x, 0.95 + rnd() * 0.75, z), q.identity(), sv.set(1.1, 0.65, 1.1).multiplyScalar(0.7 + rnd() * 0.7))
-      fl.setMatrixAt(fi, m4)
-      col.setHex(b.flowers[Math.floor(rnd() * b.flowers.length)])
-      fl.setColorAt(fi++, col)
-    }
-    fl.count = fi
-    this.envLayer.add(fl)
   }
 
   buildSculptedRocks(b, rnd) {
@@ -1383,11 +1266,12 @@ export class World {
     makeRidge(295, 68, 55, farHillCol.getHex(), 3.7)
 
     // Distant misty conifer ridge silhouettes framing the valley (just like Image 1's skyline!)
-    const silGeo = new THREE.ConeGeometry(1, 2.8, 7)
-    silGeo.translate(0, 1.3, 0)
-    const silMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(b.pine[0]).lerp(new THREE.Color(b.fog), 0.28),
-      roughness: 1.0,
+    const silGeo = pineSilhouetteGeometry(rnd)
+    silGeo.scale(0.36, 0.36, 0.36)
+    silGeo.deleteAttribute('color')
+    const silMat = new THREE.MeshLambertMaterial({
+      color: new THREE.Color(b.pine[0]).lerp(new THREE.Color(b.fog), 0.22),
+      side: THREE.DoubleSide,
     })
     const sils = new THREE.InstancedMesh(silGeo, silMat, 220)
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3()
@@ -1402,157 +1286,24 @@ export class World {
   }
 
   buildTrees(trees, b, rnd) {
-    const trunkGeo = new THREE.CylinderGeometry(0.28, 0.54, 1, 8)
-    trunkGeo.translate(0, 0.5, 0)
-    const blobGeo = new THREE.IcosahedronGeometry(1, 2)
-    // Organic vertex-jittered foliage canopy & drooping spruce bough cone
-    const bp = blobGeo.attributes.position
-    for (let i = 0; i < bp.count; i++) {
-      const x = bp.getX(i), y = bp.getY(i), z = bp.getZ(i)
-      const j = 0.88 + 0.16 * Math.sin(x * 4.2 + y * 3.7) * Math.cos(z * 4.1 - y * 2.9)
-      bp.setXYZ(i, x * j, y * j * 0.92, z * j)
+    if (!this.swayTime) this.swayTime = { value: 0 }
+    this.forest = new Forest(this.envLayer, b, trees, rnd, this.swayTime)
+    // leafy bushes hugging the meadow edges, rocks and castle approaches
+    const spots = []
+    for (let i = 0; i < 260 && spots.length < 150; i++) {
+      const sgn = rnd() < 0.5 ? -1 : 1
+      const x = sgn * (36 + rnd() * 26), z = (rnd() - 0.5) * 150
+      if (Math.abs(z) > 62 && Math.abs(x) < 64) continue
+      if (roadClearance(x, z) < 0.7) continue
+      spots.push({ x, z, s: 0.7 + rnd() * 0.9 })
     }
-    blobGeo.computeVertexNormals()
-
-    const coneGeo = new THREE.ConeGeometry(1, 1.15, 11, 3)
-    coneGeo.translate(0, 0.52, 0)
-    const cp = coneGeo.attributes.position
-    for (let i = 0; i < cp.count; i++) {
-      const x = cp.getX(i), y = cp.getY(i), z = cp.getZ(i)
-      const flare = 1.0 + Math.max(0, 0.35 - y) * 0.35 + Math.sin(Math.atan2(z, x) * 7.0) * 0.08 * (1.1 - y)
-      cp.setXYZ(i, x * flare, y - Math.hypot(x, z) * 0.08, z * flare)
-    }
-    coneGeo.computeVertexNormals()
-
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4f3826, roughness: 0.94 })
-    const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.86 })
-    const pineMat = new THREE.MeshStandardMaterial({ roughness: 0.88 })
-    const nRound = trees.filter((t) => !t.pine).length
-    const nPine = trees.length - nRound
-    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, trees.length)
-    const blobs = new THREE.InstancedMesh(blobGeo, leafMat, Math.max(1, nRound * 4))
-    const cones = new THREE.InstancedMesh(coneGeo, pineMat, Math.max(1, nPine * 5))
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), col = new THREE.Color()
-    let ti = 0, bi = 0, ci = 0
-    for (const t of trees) {
-      const s = t.s * 2.35
-      const th = t.pine ? 2.4 * s : 2.7 * s
-      e.set((rnd() - 0.5) * 0.06, rnd() * 6.28, (rnd() - 0.5) * 0.06)
-      q.setFromEuler(e)
-      m4.compose(pv.set(t.x, 0, t.z), q, sv.set(s * 0.85, th, s * 0.85))
-      trunks.setMatrixAt(ti++, m4)
-      if (t.pine) {
-        const c = b.pine[Math.floor(rnd() * b.pine.length)]
-        for (let k = 0; k < 5; k++) {
-          const frac = k / 4
-          const w = s * (2.55 - frac * 1.65), h = s * (2.35 - frac * 0.75)
-          e.set(0, rnd() * 6.28, 0)
-          q.setFromEuler(e)
-          m4.compose(pv.set(t.x, th * 0.42 + k * s * 1.18, t.z), q, sv.set(w, h, w))
-          cones.setMatrixAt(ci, m4)
-          cones.setColorAt(ci++, col.setHex(c).offsetHSL((rnd() - 0.5) * 0.02, 0, frac * 0.045 - 0.02))
-        }
-      } else {
-        const c = b.foliage[Math.floor(rnd() * b.foliage.length)]
-        for (let k = 0; k < 4; k++) {
-          const r = s * (1.7 - k * 0.24) * (0.88 + rnd() * 0.24)
-          const ox = (k === 0 ? 0 : (rnd() - 0.5) * s * 1.75), oz = (k === 0 ? 0 : (rnd() - 0.5) * s * 1.75)
-          e.set(rnd() * 0.4, rnd() * 6.28, rnd() * 0.4)
-          q.setFromEuler(e)
-          m4.compose(pv.set(t.x + ox, th + r * 0.55 + (k ? (k % 2 ? -s * 0.22 : s * 0.28) : s * 0.42), t.z + oz), q, sv.set(r * 1.08, r * 0.86, r * 1.08))
-          blobs.setMatrixAt(bi, m4)
-          blobs.setColorAt(bi++, col.setHex(c).offsetHSL((rnd() - 0.5) * 0.03, 0, (rnd() - 0.4) * 0.09))
-        }
-      }
-    }
-    blobs.count = bi
-    cones.count = ci
-    for (const im of [trunks, blobs, cones]) { im.castShadow = true; im.receiveShadow = true; this.envLayer.add(im) }
+    this.bushes = buildBushes(this.envLayer, b, spots, rnd, this.swayTime, this.forest.leafTex)
   }
 
   buildFort(color, side) {
-    // side = 1 → player (z = +), -1 → enemy (z = -)
-    const g = new THREE.Group()
-    const z0 = side * 69
-    const wood = new THREE.MeshStandardMaterial({ color: 0xa8774a, roughness: 0.85 })
-    const woodDark = new THREE.MeshStandardMaterial({ color: 0x7a5236, roughness: 0.9 })
-    const stone = new THREE.MeshStandardMaterial({ color: 0xc9c2b4, roughness: 0.9 })
-    const team = new THREE.MeshStandardMaterial({ color, roughness: 0.6 })
-    const cream = new THREE.MeshStandardMaterial({ color: 0xfff6e6, roughness: 0.7 })
-    // palisade logs
-    const logGeo = new THREE.CylinderGeometry(0.8, 0.8, 7, 8)
-    logGeo.translate(0, 3.5, 0)
-    const tipGeo = new THREE.ConeGeometry(0.8, 1.4, 8)
-    tipGeo.translate(0, 7.7, 0)
-    const xs = []
-    for (let x = -62; x <= 62; x += 1.55) if (Math.abs(x) > 12) xs.push(x)
-    const logs = new THREE.InstancedMesh(logGeo, wood, xs.length)
-    const tips = new THREE.InstancedMesh(tipGeo, woodDark, xs.length)
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3()
-    xs.forEach((x, i) => {
-      const h = 0.85 + Math.sin(x * 3.1) * 0.08
-      m4.compose(pv.set(x, 0, z0 + Math.sin(x * 0.7) * 0.3), q.identity(), sv.set(1, h, 1))
-      logs.setMatrixAt(i, m4)
-      tips.setMatrixAt(i, m4)
-    })
-    logs.castShadow = tips.castShadow = true
-    logs.receiveShadow = true
-    g.add(logs, tips)
-    // beam across the logs
-    for (const sx of [-1, 1]) {
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(50, 0.8, 0.5), woodDark)
-      beam.position.set(sx * 37, 4.2, z0 - side * 0.9)
-      beam.castShadow = true
-      g.add(beam)
-    }
-    // towers
-    for (const sx of [-1, 1]) {
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.2, 4, 12), stone)
-      base.position.set(sx * 10, 2, z0)
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 9, 12), wood)
-      tower.position.set(sx * 10, 8.5, z0)
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(4.4, 5.5, 12), team)
-      roof.position.set(sx * 10, 15.7, z0)
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 4, 6), woodDark)
-      pole.position.set(sx * 10, 20, z0)
-      const flag = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.9, 8, 1), new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide, roughness: 0.7 }))
-      flag.position.set(sx * 10 + 1.6, 21, z0)
-      flag.userData.flag = true
-      for (const m of [base, tower, roof, pole]) { m.castShadow = true; m.receiveShadow = true }
-      g.add(base, tower, roof, pole, flag)
-      // windows
-      const win = new THREE.Mesh(new THREE.CircleGeometry(0.8, 16), new THREE.MeshBasicMaterial({ color: 0x3a2a20 }))
-      win.position.set(sx * 10, 9.5, z0 - side * 3.25)
-      win.rotation.y = side > 0 ? Math.PI : 0
-      g.add(win)
-    }
-    // gate
-    const gate = new THREE.Mesh(new THREE.BoxGeometry(13, 7, 1.4), woodDark)
-    gate.position.set(0, 3.5, z0)
-    gate.castShadow = true
-    const arch = new THREE.Mesh(new THREE.BoxGeometry(17, 2, 2.2), wood)
-    arch.position.set(0, 7.8, z0)
-    arch.castShadow = true
-    const crest = new THREE.Mesh(new THREE.CircleGeometry(1.6, 24), cream)
-    crest.position.set(0, 4, z0 - side * 0.75)
-    crest.rotation.y = side > 0 ? Math.PI : 0
-    const crest2 = new THREE.Mesh(new THREE.CircleGeometry(1.1, 5), team)
-    crest2.position.set(0, 4, z0 - side * 0.8)
-    crest2.rotation.y = side > 0 ? Math.PI : 0
-    g.add(gate, arch, crest, crest2)
-    // banners along the wall
-    for (const x of [-48, -30, 30, 48]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 11, 6), woodDark)
-      pole.position.set(x, 5.5, z0 - side * 1.2)
-      const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 4.2, 1, 6), new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide, roughness: 0.7 }))
-      flag.position.set(x + 0.95, 8.5, z0 - side * 1.2)
-      flag.userData.flag = true
-      g.add(pole, flag)
-    }
+    // side = 1 → player (z = +), -1 → enemy (z = -): stylized stone castle (see castle.js)
+    const g = buildCastle({ color, side, biome: BIOME[this.biome] || {}, seed: (this.biome || '').length + 3 })
     this.envLayer.add(g)
-    g.userData.base = g.position.clone()
-    g.userData.shake = 0
-    g.userData.z = z0
     return g
   }
 
@@ -1674,6 +1425,7 @@ export class World {
     this.restoreBiomeLighting()
     this.hitstop = 0
     if (this.vfx) this.vfx.clear()
+    if (this.explosions) this.explosions.clear()
     this.setRangePreview(null)
     for (const d of this.dmgActive) d.el.style.display = 'none'
     this.dmgPool.push(...this.dmgActive)
@@ -1800,6 +1552,7 @@ export class World {
           for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28; P.emit(p.x, 1.5 + Math.random() * 2, p.z, Math.cos(a) * 30, 4 + Math.random() * 14, Math.sin(a) * 30, C, 1.6, 0.45, 22) }
           this.addShock(p.x, p.z, 0xffffff, 7, 0.28)
           this.addShock(p.x, p.z, 0xff9a30, 13, 0.48)
+          this.boom(p.x, p.z, { r: 2.2, palette: 'earth', debris: 12, scorch: false, dir: { x: dx / dl, z: dz / dl } })
           if (this.streaks) this.streaks.burst(p.x, 1.7, p.z, 34, 32, 0xffb347, 16)
           this.shakeDir.set(dx / dl, dz / dl)
           this.shake = Math.max(this.shake, 1.55)
@@ -1895,6 +1648,7 @@ export class World {
           const col = t.kind === 'roar' ? 0xff6a5a : 0xd9a066
           this.addShock(x, z, col, t.r, 0.6)
           this.addShock(x, z, 0xffffff, t.r * 0.6, 0.45)
+          this.boom(x, z, { r: Math.min(9, t.r * 0.42), palette: 'earth', debris: Math.round(14 + t.r * 1.4) })
           C.setHex(0x9a7a55)
           for (let i = 0; i < 50; i++) { const a = Math.random() * 6.28, r = Math.random() * t.r; D.emit(x + Math.cos(a) * r, 0.5, z + Math.sin(a) * r, Math.cos(a) * 5, 4 + Math.random() * 8, Math.sin(a) * 5, C, 2.4, 0.9, 12, 1.2) }
           this.shake = Math.max(this.shake, t.kind === 'roar' ? 1.6 : 1.2)
@@ -1918,6 +1672,7 @@ export class World {
       }
       case 'retreat': if (v) {
         v.poofT = 0.35
+        if (this.explosions) this.explosions.poof(v.pivot.position.x, v.pivot.position.z, Math.max(1.6, v.height * 0.5))
         C.setHex(0xffffff)
         const p = v.pivot.position
         for (let i = 0; i < 16; i++) D.emit(p.x + (Math.random() - 0.5) * 3, Math.random() * v.height * 0.7, p.z + (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 8, 2 + Math.random() * 4, (Math.random() - 0.5) * 8, C, 3, 0.8, 0, 1.4)
@@ -1984,6 +1739,7 @@ export class World {
           // Triple expanding ground shockwave rings + ballistic HDR spark streaks
           this.addShock(p.x, p.z, 0xffffff, 7.5, 0.28)
           this.addShock(p.x, p.z, isPlayer ? 0x22eeff : 0xff8c3a, 14.5, 0.48)
+          this.boom(p.x, p.z, { r: e.lethal ? 2.8 : 1.9, palette: 'earth', debris: e.lethal ? 16 : 10, scorch: false, dir: { x: dx, z: dz } })
           this.addShock(p.x, p.z, 0xffe066, 10.5, 0.38)
           if (this.streaks) this.streaks.burst(p.x, 1.6, p.z, 32, 30, isPlayer ? 0x5ef4ff : 0xff9a38, 15)
 
@@ -2006,6 +1762,11 @@ export class World {
     }
   }
 
+  // Stylized volumetric explosion at world (x, z). opts: { r, palette, fire, debris, scorch, dir }
+  boom(x, z, opts = {}) {
+    if (this.explosions) this.explosions.boom(x, z, opts)
+  }
+
   cutIn(u) {
     const v = this.views.get(u.id)
     if (!v) return
@@ -2020,7 +1781,7 @@ export class World {
     this.scene.fog.color.copy(this._baseFog)
     this.sun.intensity = this._baseSunI
     this.hemi.intensity = this._baseHemiI
-    this.renderer.toneMappingExposure = 1.08
+    this.renderer.toneMappingExposure = this._baseExposure ?? 1.08
   }
 
   startTacticMovie(spec) {
@@ -2708,7 +2469,8 @@ export class World {
         f.userData.shake -= realDt
         f.position.x = Math.sin(t * 80) * f.userData.shake * 1.2
       } else f.position.x = 0
-      for (const ch of f.children) if (ch.userData.flag) ch.rotation.y = Math.sin(t * 2.5 + ch.position.x) * 0.25
+      this._cBrazier = this._cBrazier || new THREE.Color(0xff9a3a)
+      animateCastle(f, t, realDt, this.glow, this._cBrazier)
     }
     if (this.clouds) for (const c of this.clouds) { c.position.x += c.userData.v * realDt; if (c.position.x > 300) c.position.x = -300 }
     // Advance bespoke 15-director 3D Tactic Movie!
@@ -2717,12 +2479,12 @@ export class World {
       this.tacticMovie = this.movieDirector.active
     }
     if (this.vfx) this.vfx.update(realDt)
+    if (this.explosions) this.explosions.update(realDt, this.camera)
     if (this.rangePreviewGroup && this.rangePreviewGroup.visible) {
       const pulse = 0.22 + Math.sin(t * 7.5) * 0.07
       this.rangePreviewGroup.userData.fillMat.opacity = pulse
       this.rangePreviewGroup.userData.edgeMat.opacity = 0.78 + Math.sin(t * 7.5) * 0.18
     }
-    if (this.grassMat) this.grassMat.uniforms.uTime.value = t
     this.glow.update(dt)
     this.puff.update(dt)
     if (this.streaks) this.streaks.update(realDt)
@@ -2739,6 +2501,33 @@ export class World {
       const sc = k < 0.15 ? 0.6 + (k / 0.15) * 0.6 : 1.2 - (k - 0.15) * 0.3
       d.el.style.transform = `translate(${((vv.x + 1) / 2) * w}px, ${((1 - vv.y) / 2) * h}px) translate(-50%,-50%) scale(${sc.toFixed(2)})`
       d.el.style.opacity = k > 0.7 ? ((1 - k) / 0.3).toFixed(2) : '1'
+    }
+    // Adaptive quality: if frames get heavy, pull the dense-grass LOD rings in (and back out when smooth)
+    this._perfT = (this._perfT || 0) + realDt
+    this._perfAcc = (this._perfAcc || 0) + realDt
+    this._perfN = (this._perfN || 0) + 1
+    if (this._perfT > 2.5 && this.grass) {
+      const avg = this._perfAcc / this._perfN
+      if (avg > 1 / 38 && this.grass.lodScale > 0.55) this.grass.lodScale = Math.max(0.55, this.grass.lodScale - 0.15)
+      else if (avg < 1 / 56 && this.grass.lodScale < 1) this.grass.lodScale = Math.min(1, this.grass.lodScale + 0.1)
+      this._perfT = this._perfAcc = this._perfN = 0
+    }
+    // Nature: grass LOD/culling for this camera, units parting the grass, tree sway
+    if (this.swayTime) this.swayTime.value = t
+    this.skyMat.uniforms.uTime.value = t
+    if (this.grass) {
+      this.camera.updateMatrixWorld()
+      const push = this._push || (this._push = [])
+      push.length = 0
+      for (const v of this.views.values()) {
+        if (push.length >= 16) break
+        if (!v.pivot.visible || (v.u && v.u.alive === false)) continue
+        const p = v.pivot.position
+        const moving = v.u ? Math.min(1, 0.55 + Math.hypot(v.u.vx || 0, v.u.vy || 0) * 0.05) : 0.7
+        push.push({ x: p.x, z: p.z, r: Math.max(1.6, v.height * 0.55), s: moving })
+      }
+      this.grass.setPushers(push)
+      this.grass.update(this.camera, t, realDt)
     }
     if (this.composer) this.composer.render(realDt)
     else this.renderer.render(this.scene, this.camera)

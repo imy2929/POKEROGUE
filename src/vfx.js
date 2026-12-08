@@ -1359,6 +1359,37 @@ export class ManekiVfx {
       addSparks(cx, cz, baseR * 0.9, 22, '#fff5cc', 17 * scale)
     }
 
+    // Volumetric explosion impacts (fireball/smoke/debris/scorch via world.boom) timed to each archetype's hit
+    const booms = []
+    const sup = isSuper ? 1.25 : 1
+    const fireR = Math.max(4, Math.min(12, baseR * 0.55)) * sup
+    const tg = (opts.targets && opts.targets.length) ? opts.targets.slice(0, 5) : [{ x: cx, z: cz }]
+    const B = (pp, bx, bz, o) => booms.push({ pp, x: bx, z: bz, o, done: false })
+    if (kind === 'fireball') B(0.34, cx, cz, { r: fireR, palette: 'fire' })
+    else if (kind === 'meteorCrash') {
+      B(0.34, cx, cz, { r: Math.min(15, fireR * 1.3), palette: 'fire', debris: 70 })
+      for (let i = 0; i < 3; i++) {
+        const a = i * 2.1 + 0.4
+        B(0.4 + i * 0.05, cx + Math.cos(a) * baseR * 0.55, cz + Math.sin(a) * baseR * 0.55, { r: fireR * 0.45, palette: 'fire', scorch: false })
+      }
+    } else if (kind === 'fireFissure') B(0.17, cx, cz, { r: fireR * 0.9, palette: 'fire' })
+    else if (kind === 'rockSpikes') tg.forEach((t, i) => B(0.32 + i * 0.04, t.x, t.z, { r: 3.6 * sup, palette: 'earth', debris: 22 }))
+    else if (kind === 'lightningStrike') tg.forEach((t, i) => B(0.16 + i * 0.07, t.x, t.z, { r: 3.2 * sup, palette: 'arcane', debris: 8 }))
+    else if (kind === 'iceShards') B(0.3, cx, cz, { r: fireR * 0.8, palette: 'ice', scorch: false })
+    else if (kind === 'toxicBloom') B(0.2, cx, cz, { r: fireR * 0.85, palette: 'poison', debris: 6, scorch: false })
+    else if (kind === 'arcaneMissiles') tg.forEach((t, i) => B(Math.min(0.9, 0.46 + i * 0.06), t.x, t.z, { r: 2.6 * sup, palette: 'arcane', debris: 6, scorch: false }))
+    else if (kind === 'spiritBlades') tg.forEach((t, i) => B(0.48 + i * 0.03, t.x, t.z, { r: 2.4 * sup, palette: 'holy', debris: 5, scorch: false }))
+    else if (kind === 'vortexPortal') B(0.55, cx, cz, { r: fireR * 0.7, palette: 'arcane', debris: 18, scorch: false })
+    else if (kind === 'energyBeam') B(0.26, cx, cz, { r: fireR * 0.6, palette: 'arcane', debris: 10 })
+    if (booms.length && this.onBoom) {
+      trackers.push({
+        obj: null,
+        update: (p) => {
+          for (const bm of booms) if (!bm.done && p >= bm.pp) { bm.done = true; this.onBoom(bm.x, bm.z, bm.o) }
+        },
+      })
+    }
+
     this.active.push({ root, mats, geos, trackers, t: 0, dur })
   }
 

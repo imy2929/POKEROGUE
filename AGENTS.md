@@ -20,6 +20,9 @@ morale / special moves / tactics on the bottom). All monsters, names and art are
 - `src/board.js` left tactical board (canvas 2D, drag, box select, right-click dodge)
 - `src/monsters.js` procedural toy monster models (merged by part, animated in code)
 - `src/world3d.js` three.js battlefield, biomes, castles, effects, auto camera, portraits
+- `src/nature.js` dense tiled-LOD GPU grass (shadows, wind gusts, units part it, blasts char it), layered pines, leaf-card trees, bushes
+- `src/castle.js` stone castles: crenellated walls, gatehouse towers with flared shingle roofs, arched gate + portcullis, keep, banners, night-lit windows, braziers
+- `src/explosion.js` volumetric fireball/smoke puffs, tumbling debris, scorch decals, shock rings (`world.boom(x, z, { r, palette })`; palettes fire / ice / poison / arcane / holy / earth)
 - `src/audio.js` Web Audio synth music sequencer + SFX
 - `src/i18n.js` ja / en dictionaries (palcade.i18n)
 - `src/main.js` screens, run flow, HUD, SDK
@@ -29,7 +32,7 @@ morale / special moves / tactics on the bottom). All monsters, names and art are
 - Key art: `assets/key-art.png` (the creator's pick); `assets/title-bg.jpg` is its battlefield crop
 - Palette: #7cc657 meadow, #4f9e3f foliage, #6fb7ff sky, #fff6e6 cream UI, #2e8c8a teal, #f2b134 gold, #3b82f6 player blue, #e0504a enemy red, #3a2a20 ink
 - Camera: low dynamic auto camera behind the player's side, focusing on the fights; close-up cut-in on special moves
-- Light and mood: warm sun, soft shadows, light fog; biomes meadow → forest → autumn highlands → boss grove at dusk
+- Light and mood: warm sun, soft shadows, light fog; biomes meadow → forest → autumn highlands → moonlit boss grove at night
 - Type: "Mochiy Pop One" titles, "M PLUS Rounded 1c" body (Google Fonts)
 - UI: rounded cream panels with teal / gold accents (as in the key art)
 - Sound: cheerful adventure; title 96 BPM marimba, battle 136 BPM taiko + bass, boss 148 BPM minor; soft wooden SFX
